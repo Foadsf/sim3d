@@ -48,7 +48,7 @@ python -m pytest -q
 ruff check --select F,E9 src tests
 ```
 
-Known failure: `tests/test_android_scanner_e2e.py::test_android_dual_camera_closed_loop_3d_scan` misses four of its accuracy gates (ATE 27.8 mm vs < 15, scale 7.3 % vs < 5, accuracy 12.7 mm vs < 12, F-score 0.14 vs > 0.65). The thresholds come from the original specification and are left unchanged pending a decision; see [docs/SPEC_DEVIATIONS.md](docs/SPEC_DEVIATIONS.md).
+The blind-scanner end-to-end test (`tests/test_android_scanner_e2e.py`) takes ~5-6 minutes. It passes the specification's gates unchanged (ATE 3.2 mm vs < 15, scale 0.35 % vs < 5, accuracy 7.9 mm vs < 12, F-score 0.68 vs > 0.65); how the scanner gets there and its limits on other seeds are in [docs/SPEC_DEVIATIONS.md](docs/SPEC_DEVIATIONS.md).
 
 ## Documentation
 

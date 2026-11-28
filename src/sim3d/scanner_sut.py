@@ -18,6 +18,7 @@ from scipy.spatial import cKDTree
 
 from sim3d.config import CameraSpec, parse_experiment_dict
 from sim3d.math_se3 import rotmat_to_quat_xyzw, so3_exp, so3_log
+from sim3d.scanner_ba import RigCam, dense_reconstruct, refine_trajectory
 from sim3d.scene import write_ply_points
 from sim3d.sensors import distort_normalized, undistort_normalized
 
@@ -341,101 +342,24 @@ def _icp_translation(
             best_p, best_cost = p, cost
     return best_p, best_cost
 
-def _inertial_position_smoother(
-    t_frames: list[float],
-    p_frames: list[np.ndarray],
-    imu_t: np.ndarray,
-    imu_g: np.ndarray,
-    imu_a: np.ndarray,
-    R0: np.ndarray,
-    sigma_p: float = 0.03,
-    sigma_bias: float = 0.05,
-    gravity_weight: float = 0.5,
-) -> list[np.ndarray] | None:
-    """Fit p(t) = p0 + v0 tau + gw tau^2/2 + double-integral of R(f - b) to the frame-to-map positions.
-
-    With the gyro-integrated rotation R(t) known, the accelerometer makes the position trajectory
-    linear in 9 unknowns (v0, free gravity vector gw absorbing the unknown world tilt, and accel bias b),
-    which averages the independent per-frame registration noise over the whole window.
-    Returns smoothed positions, or None when the fit is not trustworthy.
-    """
-    n = len(t_frames)
-    if n < 5 or len(imu_t) < 10:
-        return None
-    t0 = t_frames[0]
-    sel = imu_t >= t0 - 1e-9
-    ti, gi, ai = imu_t[sel], imu_g[sel], imu_a[sel]
-    if len(ti) < 10 or ti[-1] < t_frames[-1] - 1e-6:
-        return None
-    # Rotation at every IMU sample (midpoint rule), starting from R0 at the first frame time
-    Rs = np.empty((len(ti), 3, 3))
-    R = R0.copy()
-    Rs[0] = R
-    for i in range(1, len(ti)):
-        g_mid = 0.5 * (gi[i - 1] + gi[i])
-        R = R @ so3_exp(g_mid * (ti[i] - ti[i - 1]))
-        Rs[i] = R
-    # Accel and bias-direction integrands in the world frame
-    a_w = np.einsum("nij,nj->ni", Rs, ai)
-    dt = np.diff(ti)
-
-    def double_cumtrapz(y: np.ndarray) -> np.ndarray:
-        v = np.zeros_like(y)
-        v[1:] = np.cumsum(0.5 * (y[1:] + y[:-1]) * dt[:, None], axis=0)
-        s = np.zeros_like(y)
-        s[1:] = np.cumsum(0.5 * (v[1:] + v[:-1]) * dt[:, None], axis=0)
-        return s
-
-    P_f = double_cumtrapz(a_w)
-    Q = np.stack([double_cumtrapz(Rs[:, :, a]) for a in range(3)], axis=2)  # (N, 3, 3): column a = int int R e_a
-    tf = np.asarray(t_frames, dtype=np.float64)
-    tau = tf - t0
-    Pf_k = np.column_stack([np.interp(tf, ti, P_f[:, a]) for a in range(3)])
-    Q_k = np.empty((n, 3, 3))
-    for r in range(3):
-        for c in range(3):
-            Q_k[:, r, c] = np.interp(tf, ti, Q[:, r, c])
-    p_obs = np.asarray(p_frames, dtype=np.float64)
-    rows_a, rows_y = [], []
-    for k in range(1, n):  # frame 0 anchors the gauge (p0 = p_frames[0])
-        A = np.zeros((3, 9))
-        A[:, 0:3] = tau[k] * np.eye(3)
-        A[:, 3:6] = 0.5 * tau[k] ** 2 * np.eye(3)
-        A[:, 6:9] = -Q_k[k]
-        rows_a.append(A)
-        rows_y.append(p_obs[k] - p_obs[0] - Pf_k[k])
-    w_b = sigma_p / sigma_bias
-    rows_a.append(w_b * np.hstack([np.zeros((3, 6)), np.eye(3)]))
-    rows_y.append(np.zeros(3))
-    A_all = np.vstack(rows_a)
-    y_all = np.concatenate(rows_y)
-    x, *_ = np.linalg.lstsq(A_all, y_all, rcond=None)
-    # |gw| = 9.80665 (soft, linearised): pins the free gravity vector to its known magnitude
-    for _ in range(4):
-        gn = x[3:6] / max(float(np.linalg.norm(x[3:6])), 1e-9)
-        row = np.zeros((1, 9))
-        row[0, 3:6] = gn * gravity_weight
-        A_g = np.vstack([A_all, row])
-        y_g = np.concatenate([y_all, [9.80665 * gravity_weight]])
-        x, *_ = np.linalg.lstsq(A_g, y_g, rcond=None)
-    fit = np.vstack(rows_a[:-1]) @ x
-    rms = float(np.sqrt(np.mean((fit - np.concatenate(rows_y[:-1])) ** 2)))
-    if not np.isfinite(rms) or rms > 0.1:
-        return None
-    p0 = p_obs[0]
-    out = [p0.copy()]
-    for k in range(1, n):
-        out.append(p0 + Pf_k[k] + A_all[3 * (k - 1) : 3 * k] @ x)
-    return out
-
 def run_blind_android_scanner(
     dataset_dir: Path,
     out_dir: Path,
     dense_stride: int = 3,
     dense_keyframe_step: int = 2,
     match_oversample: int = 3,
+    _debug: dict | None = None,
 ) -> dict[str, object]:
-    """Execute the blind visual-inertial stereo 3D scanner on a sim3d dataset bundle."""
+    """Execute the blind visual-inertial stereo 3D scanner on a sim3d dataset bundle.
+
+    Pipeline: causal stereo-ICP/PnP front-end (initial positions, gyro rotation) -> IMU-parametrised
+    trajectory with stereo-baseline scale and direct photometric bundle adjustment -> multi-view plane-sweep
+    depth per image, fused by cross-view consistency plus a dominant-plane prior.
+
+    ``dense_stride``, ``dense_keyframe_step`` and ``match_oversample`` belonged to the earlier two-view dense
+    stage; they are accepted for API compatibility and ignored (every image now gets a depth map).
+    """
+    del dense_stride, dense_keyframe_step, match_oversample
     manifest = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
     cfg = parse_experiment_dict(manifest["config"])
     cams = cfg.rig.cameras
@@ -485,21 +409,7 @@ def run_blind_android_scanner(
     t_prev = stream0[0][0]
 
     map_pts: list[MapPoint] = []
-    dense_cloud: list[np.ndarray] = []
-    dense_frames: list[tuple[int, np.ndarray]] = []
-    dense_colors: list[np.ndarray] = []
     est_poses: list[tuple[float, np.ndarray, np.ndarray]] = []
-
-    # Regular dense pixel grid for multi-view surface reconstruction
-    # The matcher oversamples the requested grid (stride // match_oversample); the neighbour-consensus
-    # filter below then removes the extra wrong matches, so the net output is denser and cleaner.
-    grid_stride = max(1, int(dense_stride) // max(1, int(match_oversample)))
-    uu_d, vv_d = np.meshgrid(
-        np.arange(6, cam0.width - 6, grid_stride, dtype=np.float64) + 0.5,
-        np.arange(6, cam0.height - 6, grid_stride, dtype=np.float64) + 0.5,
-    )
-    grid_shape = uu_d.shape
-    uv_dense = np.column_stack([uu_d.ravel(), vv_d.ravel()])
 
     # Coarse per-frame stereo cloud used for frame-to-map registration (the grid is fixed, 2 px)
     uu_c, vv_c = np.meshgrid(
@@ -589,29 +499,34 @@ def run_blind_android_scanner(
         if len(map_pts) > 450:
             map_pts = map_pts[-450:]
 
-        # 5. Dense multi-view surface fusion on keyframes
-        if k % dense_keyframe_step == 0:
-            rgb0 = np.asarray(Image.open(p0_path).convert("RGB"), dtype=np.float64) / 255.0
-            d_pts_c0, _, d_ok = _plane_sweep_stereo_depths(
-                gray0, gray1, uv_dense, cam0, cam1, R_c1_c0, t_c1_c0, n_planes=48, min_zncc=0.75
-            )
-            d_ok = _grid_consensus(d_pts_c0[:, 2].reshape(grid_shape), d_ok.reshape(grid_shape)).ravel()
-            if np.any(d_ok):
-                uv_ok = uv_dense[d_ok]
-                cols = rgb0[np.clip(uv_ok[:, 1].astype(int), 0, cam0.height - 1),
-                            np.clip(uv_ok[:, 0].astype(int), 0, cam0.width - 1)]
-                dense_frames.append((k, d_pts_c0[d_ok]))  # camera-frame points; fused after smoothing
-                dense_colors.append(cols)
+    if _debug is not None:
+        _debug["raw_poses"] = [(t_s, p.copy(), R.copy()) for t_s, p, R in est_poses]
+        _debug["imu"] = (imu_t_arr, imu_g_arr, imu_a_arr)
 
-    # 6. Inertial-aided batch smoothing of the frame-to-map positions (rotation stays gyro-integrated)
-    p_smooth = _inertial_position_smoother(
-        [e[0] for e in est_poses], [e[1] for e in est_poses], imu_t_arr, imu_g_arr, imu_a_arr, est_poses[0][2]
-    )
-    if p_smooth is not None:
-        est_poses = [(t_s, p_smooth[i], Rw) for i, (t_s, _, Rw) in enumerate(est_poses)]
-    for k_f, pts_c in dense_frames:
-        _, pw_k, Rw_k = est_poses[k_f]
-        dense_cloud.append((pw_k + Rw_k @ t_ic0)[None, :] + pts_c @ (Rw_k @ R_ic0).T)
+    # 6. Batch refinement. The front-end positions above are only an initialiser (ATE ~3 cm, scale off by
+    # several %: over a short single-axis orbit metric scale is nearly degenerate with accelerometer bias).
+    # The trajectory is re-parametrised by the IMU (v0, gravity, biases), its scale is anchored to the
+    # 18 mm stereo baseline, and it is refined by direct photometric bundle adjustment.
+    ro = cfg.faults.rolling_shutter_scale
+    rig = [RigCam(c, R, t, c.rolling_shutter_s * ro) for c, R, t in ((cam0, R_ic0, t_ic0), (cam1, R_ic1, t_ic1))]
+    t_frames = np.array([e[0] for e in est_poses[:n_frames]])
+    grays = [[_load_gray(stream0[k][1]), _load_gray(stream1[k][1])] for k in range(n_frames)]
+    colors = [[np.asarray(Image.open(s[k][1]).convert("RGB"), dtype=np.float64) / 255.0 for s in (stream0, stream1)]
+              for k in range(n_frames)]
+    log: list = []
+    traj, theta, s_metric = refine_trajectory(grays, rig, t_frames, np.array([e[1] for e in est_poses]),
+                                              est_poses[0][2], (imu_t_arr, imu_g_arr, imu_a_arr), log=log)
+    P_ref, R_ref = traj.pos(t_frames, theta), traj.rot(t_frames)
+
+    # 7. Dense multi-view stereo on the refined trajectory (self-consistent geometry), then the final
+    # stereo-baseline scale applied as one similarity to trajectory and structure alike
+    cloud_xyz, cloud_rgb = dense_reconstruct(grays, rig, t_frames, traj, theta, colors=colors, log=log)
+    c_traj = P_ref.mean(axis=0)
+    P_ref = c_traj + s_metric * (P_ref - c_traj)
+    cloud_xyz = c_traj + s_metric * (cloud_xyz - c_traj)
+    est_poses = [(float(t_frames[i]), P_ref[i], R_ref[i]) for i in range(n_frames)]
+    if _debug is not None:
+        _debug.update(log=log, theta=theta, s_metric=s_metric)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     est_traj_path = out_dir / "est_trajectory.tum"
@@ -623,8 +538,6 @@ def run_blind_android_scanner(
         )
     est_traj_path.write_text("\n".join(tum_lines) + "\n", encoding="utf-8")
 
-    cloud_xyz = np.vstack(dense_cloud) if dense_cloud else np.zeros((0, 3), dtype=np.float64)
-    cloud_rgb = np.vstack(dense_colors) if dense_colors else None
     est_ply_path = out_dir / "est_reconstruction.ply"
     write_ply_points(est_ply_path, cloud_xyz, cloud_rgb)
 

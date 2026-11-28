@@ -29,4 +29,4 @@ python -m pytest -q                         # everything (~2 min)
 ruff check --select F,E9 src tests
 ```
 
-The scanner end-to-end test (`tests/test_android_scanner_e2e.py`, ~5-6 min) passes its spec gates on the test seed; its robustness on other seeds is listed under "Unresolved" in `docs/SPEC_DEVIATIONS.md`. Do not change its thresholds without the maintainer's decision.
+The scanner end-to-end test (`tests/test_android_scanner_e2e.py`, up to ~10 min on a laptop) passes its spec gates on the test seed; its robustness on other seeds is listed under "Unresolved" in `docs/SPEC_DEVIATIONS.md`. Do not change its thresholds without the maintainer's decision.

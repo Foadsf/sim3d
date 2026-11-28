@@ -33,7 +33,7 @@ jobs:
       - run: python -m pytest -q tests/test_twin.py
 
   full:
-    # Whole suite, including the ~5-6 min blind-scanner end-to-end test.
+    # Whole suite, including the multi-minute blind-scanner end-to-end test.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

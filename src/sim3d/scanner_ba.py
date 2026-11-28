@@ -719,22 +719,28 @@ def plane_sweep_dense(k: int, rc: int, imgs: list[list[np.ndarray]], cams: list[
 def refine_trajectory(grays: list[list[np.ndarray]], cams: list[RigCam], t_frames: np.ndarray,
                       p_init: np.ndarray, R_anchor: np.ndarray, imu: tuple[np.ndarray, np.ndarray, np.ndarray],
                       per_image: int = 80, sigma_ba: float = 0.1, sigma_bg: float = 0.02,
-                      realign_after: tuple[float, ...] = (2.0,), log: list | None = None) -> tuple[ImuTrajectory, np.ndarray, float]:
+                      realign_after: tuple[float, ...] = (2.0,), sigma_scale: float | None = None,
+                      scale_tol: float = 0.01, max_rescale: int = 2,
+                      log: list | None = None) -> tuple[ImuTrajectory, np.ndarray, float]:
     """IMU-parametrised trajectory from rough per-frame positions.
 
     0. Initial IMU parameters from the front-end positions with a free rigid alignment
        (``init_theta_from_positions(fit_rotation=True)``): the front-end frame is yawed against the anchor
        rotation by a few degrees, which otherwise lands in a fake accelerometer bias and a wrong BA basin.
     1. Bootstrap the metric scale once from the stereo baseline (``rescale_theta``).
-    2. Coarse-to-fine direct photometric BA with the trajectory size held (``sigma_scale``): free, the
-       solve drifts 1-2 % in scale, and re-fitting the IMU parameters to a rescaled trajectory distorts its
-       shape (|g| is known, so a scaled trajectory is not exactly representable: ~13 mm for 2 %).
+    2. Coarse-to-fine direct photometric BA with the trajectory size free by default (``sigma_scale=None``).
+       Holding the size (``sigma_scale=0.001``) optimises the shape at the bootstrap scale, and the bootstrap
+       is attenuated when the front-end shape is poor: a +-1 grey-level change of the input images (Linux
+       vs Windows renders of the same seed) then moved the result from 3 mm to 16 mm ATE. Free, the solve
+       inflates the size by a consistent ~1.5 %, which the final stereo scale removes.
        After the levels in ``realign_after`` the IMU parameters are re-fitted to the BA positions with the
        same free alignment (removes the residual camera-yaw-vs-position error; a time shift along a
        circular orbit is a rotation, so the SE(3) ATE cannot see this error but the cloud can).
-    3. Final scale = median of several stereo estimates (different patch sizes / blur), returned as a
-       pure similarity factor ``s`` for the caller to apply to positions and structure about the
-       trajectory centroid, instead of being folded back into theta.
+    3. Stereo scale of the refined shape = median of several stereo estimates (patch sizes / blur). While it
+       disagrees with the current size by more than ``scale_tol``, the trajectory is rescaled
+       (``rescale_theta``; |g| is known, so this distorts the shape ~13 mm per 2 %) and the BA levels are run
+       again, at most ``max_rescale`` times. The last estimate is returned as a pure similarity factor ``s``
+       for the caller to apply to positions and structure about the trajectory centroid.
 
     Returns ``(traj, theta, s)``."""
     traj = ImuTrajectory(imu[0], imu[1], imu[2], R_anchor, float(t_frames[0]))
@@ -763,24 +769,39 @@ def refine_trajectory(grays: list[list[np.ndarray]], cams: list[RigCam], t_frame
         rho, sc = prob.sweep_depth(th, (0.15, 1.2), n_planes=48)
         z, ok = prob.zncc(th, rho)
         prob.active = ok & (z > 0.3) & (sc > 0.5)[prob.pair_pt]
-        th, _ = prob.solve_lm(th, rho, iters=30, sigma_ba=sigma_ba, sigma_bg=sigma_bg, sigma_scale=0.001)
+        th, _ = prob.solve_lm(th, rho, iters=30, sigma_ba=sigma_ba, sigma_bg=sigma_bg, sigma_scale=sigma_scale)
         if log is not None:
             log.append(("pba", sig, len(prob.lm_trace), round(prob.lm_trace[0], 1), round(prob.lm_trace[-1], 1)))
         return th
 
-    # one bootstrap only: a second rescale on the still-distorted shape is attenuated/noisy and hurts
+    def levels(th: np.ndarray) -> np.ndarray:
+        for sig in (2.0, 1.2, 0.7):
+            th = pba(th, sig)
+            if sig in realign_after:
+                th2 = init_theta_from_positions(traj, t_frames, traj.pos(t_frames, th), fit_rotation=True)
+                th2[9:] = th[9:]
+                th = th2
+        return th
+
+    def final_scale(th: np.ndarray) -> float:
+        ests = [stereo_scale(th, *c) for c in ((40, 2, 0.5), (40, 2, 0.8), (40, 3, 0.5), (80, 2, 0.5))]
+        ests = [s for s, n in ests if n >= 50]
+        return float(np.median(ests)) if ests else 1.0
+
+    # one bootstrap on the front-end shape: a second rescale on the still-distorted shape is attenuated/noisy
     s, n = stereo_scale(theta)
     if n >= 50:
         theta = rescale_theta(traj, t_frames, theta, s)
-    for sig in (2.0, 1.2, 0.7):
-        theta = pba(theta, sig)
-        if sig in realign_after:
-            th = init_theta_from_positions(traj, t_frames, traj.pos(t_frames, theta), fit_rotation=True)
-            th[9:] = theta[9:]
-            theta = th
-    ests = [stereo_scale(theta, *c) for c in ((40, 2, 0.5), (40, 2, 0.8), (40, 3, 0.5), (80, 2, 0.5))]
-    ests = [s for s, n in ests if n >= 50]
-    s_final = float(np.median(ests)) if ests else 1.0
+    theta = levels(theta)
+    s_final = final_scale(theta)
+    # A similarity applied afterwards cannot undo a shape fitted at the wrong size (|g| is fixed), so while
+    # the refined shape's stereo scale disagrees with its size, rescale and refine again. On the test data
+    # the extra rounds are what make the result insensitive to +-1 grey-level input changes.
+    for _ in range(max_rescale):
+        if abs(s_final - 1.0) <= scale_tol:
+            break
+        theta = levels(rescale_theta(traj, t_frames, theta, s_final))
+        s_final = final_scale(theta)
     traj.set_bias(theta[9:12])
     return traj, theta, s_final
 

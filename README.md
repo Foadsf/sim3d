@@ -48,7 +48,7 @@ python -m pytest -q
 ruff check --select F,E9 src tests
 ```
 
-The blind-scanner end-to-end test (`tests/test_android_scanner_e2e.py`) takes ~5-6 minutes. It passes the specification's gates unchanged (ATE 3.2 mm vs < 15, scale 0.35 % vs < 5, accuracy 7.9 mm vs < 12, F-score 0.68 vs > 0.65); how the scanner gets there and its limits on other seeds are in [docs/SPEC_DEVIATIONS.md](docs/SPEC_DEVIATIONS.md).
+The blind-scanner end-to-end test (`tests/test_android_scanner_e2e.py`) takes up to ~10 minutes on a laptop. It passes the specification's gates unchanged on Windows and Linux (ATE ~3 mm vs < 15, scale < 0.3 % vs < 5, accuracy ~7.3 mm vs < 12, F-score 0.69-0.71 vs > 0.65); how the scanner gets there and its limits on other seeds are in [docs/SPEC_DEVIATIONS.md](docs/SPEC_DEVIATIONS.md).
 
 ## Documentation
 

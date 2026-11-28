@@ -1,0 +1,4 @@
+# android-instruments: bind-mount the camera shim over the camera HAL at every boot, before
+# the camera provider starts (twin copy of tools/camshim/note8_telephoto.py persist)
+on post-fs-data
+    mount none /data/local/tmp/instruments/camera.universal8895.so /system/lib/hw/camera.universal8895.so bind

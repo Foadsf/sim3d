@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sim3d"
+version = "0.1.0"
+description = "Cross-platform, hardware-agnostic FLOSS simulation platform for multi-camera 3D scanning and VIO"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "PyYAML>=6.0",
+    "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+mujoco = ["mujoco>=3.2"]
+screen = ["opencv-python-headless>=4.8"]   # text on the twin's screencap
+dev = ["pytest>=8", "ruff"]
+
+[project.scripts]
+sim3d = "sim3d.cli:main"
+sim3d-twin = "sim3d.twin.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sim3d.twin" = ["profiles/*/*", "profiles/*/commands/*", "profiles/*/fs/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120

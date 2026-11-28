@@ -1,0 +1,46 @@
+name: slam_indoor_loop_revisit
+modality: slam
+backend: tier1_cpu
+master_seed: 20261128
+
+rig:
+  name: dual_wide_ultrawide_vio
+  imu:
+    rate_hz: 400.0
+  cameras:
+    - cam_id: cam0_wide
+      width: 320
+      height: 240
+      fx: 244.0
+      fy: 244.0
+      cx: 160.0
+      cy: 120.0
+      fps: 15.0
+      rolling_shutter_s: 0.016
+    - cam_id: cam1_ultrawide
+      width: 320
+      height: 240
+      fx: 124.0
+      fy: 124.0
+      cx: 160.0
+      cy: 120.0
+      distortion_model: OPENCV_FISHEYE
+      distortion_coeffs: [-0.04, 0.01, -0.002, 0.0005]
+      t_i_c: [-0.013, 0.0, 0.0]
+      fps: 15.0
+      rolling_shutter_s: 0.018
+
+scene:
+  preset: indoor_loop_room
+  n_landmarks: 1800
+
+trajectory:
+  pattern: loop_room_walk
+  duration_s: 14.0
+  radius_m: 1.35
+  n_knots: 40
+
+slam_stream:
+  cam_delivery_latency_s: 0.012
+  frame_drop_prob: 0.02
+  blackout_window_s: [6.5, 7.3]   # 0.8 s blackout forces SLAM relocalization

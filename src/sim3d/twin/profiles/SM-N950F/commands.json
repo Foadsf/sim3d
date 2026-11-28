@@ -1,0 +1,32 @@
+{
+  "dumpsys media.camera": {
+    "file": "commands/dumpsys_media_camera.txt",
+    "exit": 0,
+    "source": "live"
+  },
+  "dumpsys media.camera#noshim": {
+    "file": "commands/dumpsys_media_camera_noshim.txt",
+    "exit": 0,
+    "source": "dumpsys_media_camera_20261113_222940-c2f3.txt"
+  },
+  "dumpsys sensorservice": {
+    "file": "commands/dumpsys_sensorservice.txt",
+    "exit": 0,
+    "source": "live"
+  },
+  "dumpsys battery": {
+    "file": "commands/dumpsys_battery.txt",
+    "exit": 0,
+    "source": "live"
+  },
+  "dumpsys display": {
+    "file": "commands/dumpsys_display.txt",
+    "exit": 0,
+    "source": "live"
+  },
+  "uname -a": {
+    "file": "commands/uname_a.txt",
+    "exit": 0,
+    "source": "live"
+  }
+}

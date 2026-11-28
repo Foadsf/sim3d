@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+# run outputs: twin results and raw bursts stay out of the repository
+results-twin/
+bursts*/
+out/

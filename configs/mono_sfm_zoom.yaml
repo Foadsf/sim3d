@@ -1,0 +1,70 @@
+name: mono_sfm_zoom_and_breathing
+modality: mono_sfm_zoom
+backend: tier1_cpu
+master_seed: 20261128
+
+rig:
+  name: android_logical_triple_zoom
+  cameras:
+    - cam_id: phys_ultrawide
+      width: 320
+      height: 240
+      fx: 135.0
+      fy: 135.0
+      cx: 160.0
+      cy: 120.0
+      distortion_model: OPENCV_FISHEYE
+      distortion_coeffs: [-0.05, 0.015, -0.002, 0.0004]
+      t_i_c: [0.0, 0.013, 0.0]
+      fps: 8.0
+    - cam_id: phys_wide
+      width: 320
+      height: 240
+      fx: 245.0
+      fy: 245.0
+      cx: 160.0
+      cy: 120.0
+      distortion_model: OPENCV
+      distortion_coeffs: [-0.08, 0.03, 0.0003, -0.0002]
+      t_i_c: [0.0, 0.0, 0.0]
+      fps: 8.0
+    - cam_id: phys_tele
+      width: 320
+      height: 240
+      fx: 520.0
+      fy: 520.0
+      cx: 160.0
+      cy: 120.0
+      distortion_model: OPENCV
+      distortion_coeffs: [0.02, -0.01, 0.0, 0.0]
+      t_i_c: [0.0, -0.014, 0.0]
+      fps: 8.0
+
+zoom:
+  mode: logical_handoff           # Try optical_ramp | digital_ramp | logical_handoff | step_stops
+  z_min: 0.6
+  z_max: 2.8
+  handoff_table:
+    - [0.5, phys_ultrawide, 0.6]
+    - [1.0, phys_wide, 1.0]
+    - [2.1, phys_tele, 2.1]
+
+focus:
+  mode: continuous_af
+  af_time_constant_s: 0.18
+  breathing_factor: 0.85
+  f_number: 1.8
+  enable_dof_blur: true
+
+scene:
+  preset: stepped_metal
+  n_landmarks: 800
+
+trajectory:
+  pattern: mono_degenerate_then_orbit
+  duration_s: 6.0
+  radius_m: 0.55
+  z_min_m: 0.12
+  z_max_m: 0.36
+  target_xyz: [0.0, 0.0, 0.06]
+  n_knots: 24

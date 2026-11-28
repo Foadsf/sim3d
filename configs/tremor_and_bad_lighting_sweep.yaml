@@ -1,0 +1,8 @@
+name: tremor_x_bad_lighting_doe
+backend: tier1_cpu
+master_seed: 20261128
+
+sweep:
+  tremor.profile: ["steady_brace", "handheld_normal", "fatigued_shaky"]
+  lighting.preset: ["studio_clean", "eu_led_flicker_indoor", "low_lux_dim_room", "harsh_backlight_glare"]
+  faults.cam_imu_time_offset_s: [0.0, 0.010]

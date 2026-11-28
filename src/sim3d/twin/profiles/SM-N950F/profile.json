@@ -1,0 +1,24 @@
+{
+  "model": "SM-N950F",
+  "name": "Samsung Galaxy Note8 (greatlte), LineageOS 20",
+  "boottime_offset_s": 80000,
+  "built_utc": "2026-11-28T16:34:59+00:00",
+  "sources": {
+    "results": "sm-n950f",
+    "probe": "probe_20261114_143841-bc75.json",
+    "dumpsys": [
+      "dumpsys_media_camera_20261114_143841-bc75.txt",
+      "dumpsys_media_camera_20261113_222940-c2f3.txt"
+    ],
+    "calibration": [
+      "camera_calibration_20261115_124641-dbc4.json",
+      "camera_calibration_20261115_155558-d0aa.json",
+      "camera_calibration_20261115_163037-f2e7.json"
+    ]
+  },
+  "assumed": [
+    "sensors.json: Note8 sensor hub parts from public teardown data, not dumpsys sensorservice",
+    "camera physics: noise, AE, stream/burst timing tuned to the live/series/timing reports, see notes"
+  ],
+  "captured_live": "2026-11-28T17:14:02+00:00"
+}

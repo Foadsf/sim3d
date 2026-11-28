@@ -1,0 +1,1 @@
+Linux version 4.4.302-g75a06857 (ivanmeler@haxynox) (Android (7284624, based on r416183b) clang version 12.0.5 (https://android.googlesource.com/toolchain/llvm-project c935d99d7cf2016289302412d708641d52d2f7ee)) #1 SMP PREEMPT Sat Jun 28 12:42:39 EDT 2025

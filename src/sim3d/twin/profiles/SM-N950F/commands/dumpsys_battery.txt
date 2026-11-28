@@ -1,0 +1,15 @@
+Current Battery Service state:
+  AC powered: false
+  USB powered: true
+  Wireless powered: false
+  Max charging current: 0
+  Max charging voltage: 0
+  Charge counter: 743943
+  status: 2
+  health: 2
+  present: true
+  level: 23
+  scale: 100
+  voltage: 3963
+  temperature: 231
+  technology: Li-ion

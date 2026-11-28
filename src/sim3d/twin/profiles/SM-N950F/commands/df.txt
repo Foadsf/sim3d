@@ -1,0 +1,12 @@
+Filesystem       1K-blocks    Used Available Use% Mounted on
+tmpfs              2750164    1340   2748824   1% /dev
+tmpfs              2750164       0   2750164   0% /mnt
+/dev/block/sda15   4334048 1960996   2373052  46% /
+/dev/block/sda3      16048    2836     13212  18% /efs
+tmpfs              2750164       8   2750156   1% /apex
+tmpfs              2750164     296   2749868   1% /linkerconfig
+/dev/block/sda16    578752    1220    571388   1% /cache
+/dev/block/sda21  54274116 3465096  50246028   7% /data
+tmpfs              2753276       0   2753276   0% /data_mirror
+/dev/fuse         54274116 3465096  50246028   7% /storage/emulated
+/dev/fuse        125140992  776192 124364800   1% /storage/2C32-CEEB

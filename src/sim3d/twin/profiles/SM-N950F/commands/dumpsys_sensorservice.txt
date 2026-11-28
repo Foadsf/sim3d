@@ -1,0 +1,157 @@
+Captured at: 18:13:59.148
+Sensor Device:
+Total 28 h/w sensors, 28 running 0 disabled clients:
+0x00000015) active-count = 1; sampling_period(ms) = {1.0}, selected = 1.00 ms; batching_period(ms) = {0.0}, selected = 0.00 ms
+Sensor List:
+0x00000001) Rear Ambient Light        | MAXIM           | ver: 1 | type: com.samsung.sensor.bio_alc(65577) | perm: com.samsung.permission.HRM_EXT | flags: 0x00000000
+	continuous | minRate=100.00Hz | maxRate=100.00Hz | no batching | non-wakeUp | 
+0x00000002) Rear Proximity detecting  | MAXIM           | ver: 1 | type: com.samsung.sensor.rear_prox_detect(65580) | perm: com.samsung.permission.HRM_EXT | flags: 0x00000002
+	on-change | minRate=100.00Hz | minDelay=0us | no batching | non-wakeUp | 
+0x00000003) HRMLED IR                 | MAXIM           | ver: 1 | type: com.samsung.sensor.hrm_led_ir(65571) | perm: android.permission.BODY_SENSORS | flags: 0x00000000
+	continuous | minRate=100.00Hz | maxRate=100.00Hz | no batching | non-wakeUp | 
+0x00000004) HRMLED RED                | MAXIM           | ver: 1 | type: com.samsung.sensor.hrm_led_red(65572) | perm: android.permission.BODY_SENSORS | flags: 0x00000000
+	continuous | minRate=100.00Hz | maxRate=100.00Hz | no batching | non-wakeUp | 
+0x00000005) MAX86907                  | MAXIM           | ver: 1 | type: com.samsung.sensor.bio(65561) | perm: com.samsung.permission.SSENSOR | flags: 0x00000000
+	continuous | minRate=100.00Hz | maxRate=100.00Hz | no batching | non-wakeUp | 
+0x00000006) LSM6DSL Acceleration Sensor | STM             | ver: 1 | type: android.sensor.accelerometer(1) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.56Hz | maxRate=500.00Hz | FIFO (max,reserved) = (3000, 3000) events | non-wakeUp | 
+0x00000007) LSM6DSL Gyroscope Sensor  | STM             | ver: 1 | type: android.sensor.gyroscope(4) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.56Hz | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x00000008) LSM6DSL Acceleration Sensor UnCalibrated | STM             | ver: 1 | type: android.sensor.accelerometer_uncalibrated(35) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.56Hz | maxRate=500.00Hz | FIFO (max,reserved) = (3000, 3000) events | non-wakeUp | 
+0x00000009) LSM6DSL Gyroscope sensor UnCalibrated | STM             | ver: 1 | type: android.sensor.gyroscope_uncalibrated(16) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.56Hz | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x0000000a) Interrupt Gyroscope Sensor | STM             | ver: 1 | type: com.samsung.sensor.interrupt_gyro(65579) | perm: n/a | flags: 0x00000002
+	on-change | minRate=50.00Hz | maxRate=50.00Hz | no batching | non-wakeUp | 
+0x0000000b) AK09916C Magnetic field Sensor | Asahi Kasei Microdevices | ver: 1 | type: android.sensor.magnetic_field(2) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=100.00Hz | no batching | non-wakeUp | 
+0x0000000c) AK09916C Magnetic Sensor UnCalibrated | Asahi Kasei Microdevices | ver: 1 | type: android.sensor.magnetic_field_uncalibrated(14) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=100.00Hz | FIFO (max,reserved) = (600, 600) events | non-wakeUp | 
+0x0000000d) LPS22H Barometer Sensor   | STMicroelectronics | ver: 1 | type: android.sensor.pressure(6) | perm: n/a | flags: 0x00000000
+	continuous | minRate=1.00Hz | maxRate=10.00Hz | FIFO (max,reserved) = (300, 300) events | non-wakeUp | 
+0x0000000e) TMD4906 Proximity Sensor  | AMS, Inc.       | ver: 1 | type: android.sensor.proximity(8) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (300, 300) events | wakeUp | 
+0x0000000f) TMD4906 lux Sensor        | AMS, Inc.       | ver: 1 | type: android.sensor.light(5) | perm: n/a | flags: 0x00000002
+	on-change | minRate=5.00Hz | maxRate=5.00Hz | no batching | non-wakeUp | 
+0x00000010) TMD4906 RGB IR Sensor     | AMS, Inc.       | ver: 1 | type: com.samsung.sensor.light_ir(65578) | perm: n/a | flags: 0x00000002
+	on-change | minRate=5.00Hz | maxRate=5.00Hz | no batching | non-wakeUp | 
+0x00000011) TMD4906 RGB Sensor        | AMS, Inc.       | ver: 1 | type: com.samsung.sensor.light_cct(65587) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=5.00Hz | no batching | non-wakeUp | 
+0x00000012) Proximity Alert Sensor    | Samsung Electronics | ver: 1 | type: com.samsung.sensor.proximity_alert(65582) | perm: com.samsung.permission.SSENSOR | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | no batching | non-wakeUp | 
+0x00000013) SAMSUNG Step Detector Sensor | Samsung Inc.    | ver: 1 | type: android.sensor.step_detector(18) | perm: android.permission.ACTIVITY_RECOGNITION | flags: 0x00000006
+	special-trigger | maxDelay=0us | minDelay=0us | FIFO (max,reserved) = (150, 150) events | non-wakeUp | 
+0x00000014) SAMSUNG Step Counter Sensor | Samsung Inc.    | ver: 1 | type: android.sensor.step_counter(19) | perm: android.permission.ACTIVITY_RECOGNITION | flags: 0x00000002
+	on-change | maxDelay=0us | minDelay=0us | no batching | non-wakeUp | 
+0x00000015) SAMSUNG Significant Motion Sensor | Samsung Inc.    | ver: 2 | type: android.sensor.significant_motion(17) | perm: n/a | flags: 0x00000005
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | wakeUp | 
+0x00000016) Samsung Rotation Vector   | Samsung Electronics | ver: 1 | type: android.sensor.rotation_vector(11) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=100.00Hz | no batching | non-wakeUp | 
+0x00000017) Samsung Game Rotation Vector | Samsung Electronics | ver: 1 | type: android.sensor.game_rotation_vector(15) | perm: n/a | flags: 0x00000000
+	continuous | minRate=5.00Hz | maxRate=100.00Hz | FIFO (max,reserved) = (300, 300) events | non-wakeUp | 
+0x00000018) SAMSUNG Tilt Detector     | Samsung Inc.    | ver: 1 | type: android.sensor.tilt_detector(22) | perm: n/a | flags: 0x00000007
+	special-trigger | maxDelay=0us | minDelay=0us | no batching | wakeUp | 
+0x00000019) SAMSUNG Pick Up Gesture   | Samsung Inc.    | ver: 1 | type: android.sensor.pick_up_gesture(25) | perm: n/a | flags: 0x00000005
+	one-shot | maxDelay=0us | minDelay=-1us | no batching | wakeUp | 
+0x0000001a) SContext                  | Samsung         | ver: 1 | type: com.samsung.sensor.sensorhubs(65586) | perm: com.samsung.permission.SSENSOR | flags: 0x00000006
+	special-trigger | minRate=1000000.00Hz | maxRate=0.00Hz | no batching | non-wakeUp | 
+0x0000001b) SAMSUNG Wake Up Motion    | Samsung Inc.    | ver: 1 | type: com.samsung.sensor.wake_up_motion(65590) | perm: com.samsung.permission.SSENSOR | flags: 0x00000003
+	on-change | minRate=50.00Hz | minDelay=-1us | no batching | wakeUp | 
+0x0000001c) SX9320 Grip Sensor        | SEMTECH         | ver: 512 | type: com.samsung.sensor.grip(65560) | perm: n/a | flags: 0x00000003
+	on-change | maxDelay=0us | minDelay=0us | no batching | wakeUp | 
+0x5f636779) Corrected Gyroscope Sensor | AOSP            | ver: 1 | type: android.sensor.gyroscope(4) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f676172) Game Rotation Vector Sensor | AOSP            | ver: 3 | type: android.sensor.game_rotation_vector(15) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f676273) Gyroscope Bias (debug)    | AOSP            | ver: 1 | type: android.sensor.accelerometer(1) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f67656f) GeoMag Rotation Vector Sensor | AOSP            | ver: 3 | type: android.sensor.geomagnetic_rotation_vector(20) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f677276) Gravity Sensor            | AOSP            | ver: 3 | type: android.sensor.gravity(9) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f6c696e) Linear Acceleration Sensor | AOSP            | ver: 3 | type: android.sensor.linear_acceleration(10) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f726f76) Rotation Vector Sensor    | AOSP            | ver: 3 | type: android.sensor.rotation_vector(11) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+0x5f797072) Orientation Sensor        | AOSP            | ver: 1 | type: android.sensor.orientation(3) | perm: n/a | flags: 0x00000000
+	continuous | maxDelay=0us | maxRate=500.00Hz | no batching | non-wakeUp | 
+Fusion States:
+9-axis fusion disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >
+game fusion(no mag) disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >
+geomag fusion (no gyro) disabled (0 clients), gyro-rate= 200.00Hz, q=< 0, 0, 0, 0 > (0), b=< 0, 0, 0 >
+Recent Sensor events:
+SContext: last 1 events
+	 1 (ts=0.000000000, wall=16:49:25.900) [value masked]
+TMD4906 Proximity Sensor: last 1 events
+	 1 (ts=19.099527840, wall=16:49:30.501) 8.00, 0.00, 0.00, 
+LSM6DSL Acceleration Sensor: last 50 events
+	 1 (ts=1159.625534809, wall=17:08:28.089) 0.99, 4.45, 8.90, 
+	 2 (ts=1159.685586809, wall=17:08:28.149) 1.00, 4.63, 9.25, 
+	 3 (ts=1159.745638809, wall=17:08:28.210) 0.97, 4.70, 8.40, 
+	 4 (ts=1159.805690842, wall=17:08:28.269) 1.04, 4.96, 9.34, 
+	 5 (ts=1159.865742842, wall=17:08:28.329) 0.88, 4.64, 8.46, 
+	 6 (ts=1159.925794842, wall=17:08:28.389) 0.42, 5.54, 9.13, 
+	 7 (ts=1159.985813508, wall=17:08:28.449) 1.08, 4.78, 8.00, 
+	 8 (ts=1160.045798874, wall=17:08:28.510) 1.24, 5.04, 8.83, 
+	 9 (ts=1160.105784206, wall=17:08:28.569) 0.37, 5.15, 8.35, 
+	10 (ts=1160.165769572, wall=17:08:28.629) 0.45, 5.49, 8.65, 
+	11 (ts=1160.225754938, wall=17:08:28.689) 1.00, 5.18, 7.89, 
+	12 (ts=1160.285740270, wall=17:08:28.750) 1.10, 5.59, 9.01, 
+	13 (ts=1160.345725636, wall=17:08:28.809) 1.37, 4.60, 8.32, 
+	14 (ts=1160.405710968, wall=17:08:28.869) 0.38, 5.24, 8.54, 
+	15 (ts=1160.465696300, wall=17:08:28.929) 1.07, 4.55, 9.15, 
+	16 (ts=1160.525681700, wall=17:08:28.989) 0.95, 4.60, 9.29, 
+	17 (ts=1160.585667032, wall=17:08:29.049) 1.03, 4.56, 9.59, 
+	18 (ts=1160.645652364, wall=17:08:29.109) 1.06, 4.49, 8.82, 
+	19 (ts=1160.705637730, wall=17:08:29.169) 0.93, 4.66, 8.69, 
+	20 (ts=1160.765623062, wall=17:08:29.229) 1.35, 4.39, 9.40, 
+	21 (ts=1160.825608394, wall=17:08:29.289) 1.13, 4.49, 8.82, 
+	22 (ts=1160.885593760, wall=17:08:29.349) 1.12, 4.37, 8.18, 
+	23 (ts=1160.945579092, wall=17:08:29.409) 1.73, 4.11, 9.20, 
+	24 (ts=1161.005564458, wall=17:08:29.469) 1.31, 4.18, 9.49, 
+	25 (ts=1161.065549824, wall=17:08:29.529) 1.74, 4.33, 7.86, 
+	26 (ts=1161.125535556, wall=17:08:29.589) 2.21, 3.67, 10.41, 
+	27 (ts=1161.185520922, wall=17:08:29.649) 1.30, 4.14, 8.79, 
+	28 (ts=1161.245506288, wall=17:08:29.709) 1.54, 4.26, 9.00, 
+	29 (ts=1161.305491620, wall=17:08:29.769) 1.60, 3.92, 9.37, 
+	30 (ts=1161.365476986, wall=17:08:29.829) 1.87, 3.97, 9.25, 
+	31 (ts=1161.425462318, wall=17:08:29.889) 0.97, 4.67, 9.87, 
+	32 (ts=1161.485447650, wall=17:08:29.949) 1.23, 4.47, 9.16, 
+	33 (ts=1161.545433016, wall=17:08:30.009) 2.30, 4.04, 8.30, 
+	34 (ts=1161.605418348, wall=17:08:30.069) 1.16, 4.42, 9.69, 
+	35 (ts=1161.665403680, wall=17:08:30.129) 1.36, 4.96, 8.86, 
+	36 (ts=1161.725389080, wall=17:08:30.189) 1.43, 4.84, 10.16, 
+	37 (ts=1161.785374412, wall=17:08:30.249) 0.26, 5.36, 6.51, 
+	38 (ts=1161.845359744, wall=17:08:30.308) 2.82, 5.12, 11.79, 
+	39 (ts=1161.905345110, wall=17:08:30.368) -0.44, 5.33, 6.34, 
+	40 (ts=1161.965330442, wall=17:08:30.427) 1.52, 5.40, 9.76, 
+	41 (ts=1162.025315408, wall=17:08:30.488) 1.53, 4.50, 9.41, 
+	42 (ts=1162.085300774, wall=17:08:30.547) 0.66, 5.60, 6.95, 
+	43 (ts=1162.145286140, wall=17:08:30.607) 0.91, 4.51, 9.64, 
+	44 (ts=1162.205271506, wall=17:08:30.668) 0.82, 4.73, 8.89, 
+	45 (ts=1162.265256872, wall=17:08:30.727) 0.68, 4.43, 8.75, 
+	46 (ts=1162.325242204, wall=17:08:30.787) -0.45, 4.67, 10.21, 
+	47 (ts=1162.385227570, wall=17:08:30.847) 0.61, 4.39, 9.44, 
+	48 (ts=1162.445212936, wall=17:08:30.907) -0.46, 5.07, 8.57, 
+	49 (ts=1162.505198268, wall=17:08:30.968) 0.42, 4.40, 9.85, 
+	50 (ts=1162.565183634, wall=17:08:31.028) -1.31, 5.28, 11.18, 
+Active sensors:
+SAMSUNG Significant Motion Sensor (handle=0x00000015, connections=1)
+Socket Buffer size = 984 events
+WakeLock Status: not held 
+Mode : NORMAL
+Sensor Privacy: disabled
+1 active connections
+Connection Number: 0 
+	Operating Mode: NORMAL
+	 com.android.server.DeviceIdleController | WakeLockRefCount 0 | uid 1000 | cache size 0 | max cache size 0
+	 SAMSUNG Significant Motion Sensor 0x00000015 | status: active | pending flush events 0 
+0 direct connections
+Previous Registrations:
+17:08:31 - 0x00000006 pid= 4711 uid= 1000 package=com.android.server.power.FaceDownDetector
+17:08:31 - 0x00000006 pid= 4711 uid= 1000 package=com.android.server.wm.WindowOrientationListener
+16:49:59 - 0x0000000e pid= 4974 uid=10118 package=com.android.systemui.util.sensors.ThresholdSensorImpl
+16:49:30 + 0x00000006 pid= 4711 uid= 1000 package=com.android.server.wm.WindowOrientationListener samplingPeriod=66667us batchingPeriod=100000us
+16:49:30 + 0x0000000e pid= 4974 uid=10118 package=com.android.systemui.util.sensors.ThresholdSensorImpl samplingPeriod=20000us batchingPeriod=0us
+16:49:28 + 0x00000015 pid= 4711 uid= 1000 package=com.android.server.DeviceIdleController samplingPeriod=0us batchingPeriod=0us
+16:49:27 + 0x00000006 pid= 4711 uid= 1000 package=com.android.server.power.FaceDownDetector samplingPeriod=180000us batchingPeriod=2000000us

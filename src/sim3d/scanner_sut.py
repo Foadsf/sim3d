@@ -18,7 +18,7 @@ from scipy.spatial import cKDTree
 
 from sim3d.config import CameraSpec, parse_experiment_dict
 from sim3d.math_se3 import rotmat_to_quat_xyzw, so3_exp, so3_log
-from sim3d.scanner_ba import RigCam, dense_reconstruct, refine_trajectory
+from sim3d.scanner_ba import ImuTrajectory, RigCam, dense_reconstruct, global_init_theta, refine_trajectory
 from sim3d.scene import write_ply_points
 from sim3d.sensors import distort_normalized, undistort_normalized
 
@@ -352,9 +352,10 @@ def run_blind_android_scanner(
 ) -> dict[str, object]:
     """Execute the blind visual-inertial stereo 3D scanner on a sim3d dataset bundle.
 
-    Pipeline: causal stereo-ICP/PnP front-end (initial positions, gyro rotation) -> IMU-parametrised
-    trajectory with stereo-baseline scale and direct photometric bundle adjustment -> multi-view plane-sweep
-    depth per image, fused by cross-view consistency plus a dominant-plane prior.
+    Pipeline: global per-step translation-direction search fitted through the IMU model (initial
+    trajectory; the causal stereo-ICP/PnP front-end is the fallback) -> IMU-parametrised trajectory with
+    stereo-baseline scale and direct photometric bundle adjustment -> multi-view plane-sweep depth per
+    image, fused by cross-view consistency plus a dominant-plane prior.
 
     ``dense_stride``, ``dense_keyframe_step`` and ``match_oversample`` belonged to the earlier two-view dense
     stage; they are accepted for API compatibility and ignored (every image now gets a depth map).
@@ -372,8 +373,6 @@ def run_blind_android_scanner(
     t_ic0 = np.asarray(cam0.t_i_c, dtype=np.float64)
     R_ic1 = so3_exp(np.asarray(cam1.rotvec_i_c, dtype=np.float64))
     t_ic1 = np.asarray(cam1.t_i_c, dtype=np.float64)
-    R_c1_c0 = R_ic1.T @ R_ic0
-    t_c1_c0 = R_ic1.T @ (t_ic0 - t_ic1)
 
     # Load noisy IMU CSV
     imu_t, imu_g, imu_a = [], [], []
@@ -401,9 +400,97 @@ def run_blind_android_scanner(
     stream0 = _load_cam_csv(cam0.cam_id)
     stream1 = _load_cam_csv(cam1.cam_id)
     n_frames = min(len(stream0), len(stream1))
+    imu = (imu_t_arr, imu_g_arr, imu_a_arr)
 
-    # Initialize scanner pose at t0 with gravity alignment from noisy accelerometer
-    R_wi = _gravity_align_rotmat(np.mean(imu_a_arr[: min(10, len(imu_a_arr))], axis=0))
+    # World frame: gravity-aligned from the accelerometer at t0 (yaw = 0). Only the rotation anchors the
+    # IMU world; the true gravity direction is estimated later (the orbit's centripetal acceleration tilts
+    # this first guess by tens of degrees).
+    R_wi0 = _gravity_align_rotmat(np.mean(imu_a_arr[: min(10, len(imu_a_arr))], axis=0))
+    t_frames = np.array([stream0[k][0] for k in range(n_frames)])
+    ro = cfg.faults.rolling_shutter_scale
+    rig = [RigCam(c, R, t, c.rolling_shutter_s * ro) for c, R, t in ((cam0, R_ic0, t_ic0), (cam1, R_ic1, t_ic1))]
+    grays = [[_load_gray(stream0[k][1]), _load_gray(stream1[k][1])] for k in range(n_frames)]
+    colors = [[np.asarray(Image.open(s[k][1]).convert("RGB"), dtype=np.float64) / 255.0 for s in (stream0, stream1)]
+              for k in range(n_frames)]
+    log: list = []
+
+    # 1. Initial trajectory: global search of the per-step translation directions fitted through the IMU
+    # model (robust to the large inter-frame motion); the causal stereo-ICP front-end is the fallback when
+    # too few steps agree with the chosen hypothesis.
+    traj0 = ImuTrajectory(imu_t_arr, imu_g_arr, imu_a_arr, R_wi0, float(t_frames[0]))
+    theta0, n_agree = global_init_theta(grays, rig, t_frames, traj0, log=log)
+    if n_agree >= max(3, (n_frames - 1) // 2 + 1):
+        theta_init = theta0
+        p_init = traj0.pos(t_frames, theta0)
+        raw_poses = [(float(t_frames[k]), p_init[k], R) for k, R in enumerate(traj0.rot(t_frames))]
+    else:
+        theta_init = None
+        raw_poses = _stereo_icp_frontend(stream0, stream1, n_frames, cams, imu, R_wi0)
+        p_init = np.array([e[1] for e in raw_poses])
+        log.append(("frontend_fallback", n_agree))
+
+    if _debug is not None:
+        _debug["raw_poses"] = [(t_s, p.copy(), R.copy()) for t_s, p, R in raw_poses]
+        _debug["imu"] = imu
+
+    # 2. Batch refinement. The trajectory is parametrised by the IMU (v0, gravity, biases), its scale is
+    # anchored to the 18 mm stereo baseline, and it is refined by direct photometric bundle adjustment.
+    traj, theta, s_metric = refine_trajectory(grays, rig, t_frames, p_init, R_wi0, imu, theta_init=theta_init,
+                                              log=log)
+    P_ref, R_ref = traj.pos(t_frames, theta), traj.rot(t_frames)
+
+    # 3. Dense multi-view stereo on the refined trajectory (self-consistent geometry), then the final
+    # stereo-baseline scale applied as one similarity to trajectory and structure alike
+    cloud_xyz, cloud_rgb = dense_reconstruct(grays, rig, t_frames, traj, theta, colors=colors, log=log)
+    c_traj = P_ref.mean(axis=0)
+    P_ref = c_traj + s_metric * (P_ref - c_traj)
+    cloud_xyz = c_traj + s_metric * (cloud_xyz - c_traj)
+    est_poses = [(float(t_frames[i]), P_ref[i], R_ref[i]) for i in range(n_frames)]
+    if _debug is not None:
+        _debug.update(log=log, theta=theta, s_metric=s_metric)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    est_traj_path = out_dir / "est_trajectory.tum"
+    tum_lines = ["# timestamp tx ty tz qx qy qz qw"]
+    for t_s, pw, Rw in est_poses:
+        qx, qy, qz, qw = rotmat_to_quat_xyzw(Rw)
+        tum_lines.append(
+            f"{t_s:.9f} {pw[0]:.8f} {pw[1]:.8f} {pw[2]:.8f} {qx:.8f} {qy:.8f} {qz:.8f} {qw:.8f}"
+        )
+    est_traj_path.write_text("\n".join(tum_lines) + "\n", encoding="utf-8")
+
+    est_ply_path = out_dir / "est_reconstruction.ply"
+    write_ply_points(est_ply_path, cloud_xyz, cloud_rgb)
+
+    return {
+        "n_frames_processed": n_frames,
+        "n_reconstructed_points": int(len(cloud_xyz)),
+        "est_trajectory": str(est_traj_path),
+        "est_reconstruction": str(est_ply_path),
+    }
+
+
+def _stereo_icp_frontend(
+    stream0: list[tuple[float, Path]],
+    stream1: list[tuple[float, Path]],
+    n_frames: int,
+    cams: tuple[CameraSpec, ...],
+    imu: tuple[np.ndarray, np.ndarray, np.ndarray],
+    R_wi0: np.ndarray,
+) -> list[tuple[float, np.ndarray, np.ndarray]]:
+    """Causal stereo-ICP/PnP front-end: per-frame (t, position, gyro rotation), the fallback initialiser.
+
+    Positions are only rough (tens of mm, scale off by several %, and far worse when the inter-frame
+    motion is large); the batch refinement re-parametrises them through the IMU."""
+    cam0, cam1 = cams[0], cams[1]
+    R_ic0 = so3_exp(np.asarray(cam0.rotvec_i_c, dtype=np.float64))
+    t_ic0 = np.asarray(cam0.t_i_c, dtype=np.float64)
+    R_ic1 = so3_exp(np.asarray(cam1.rotvec_i_c, dtype=np.float64))
+    t_ic1 = np.asarray(cam1.t_i_c, dtype=np.float64)
+    R_c1_c0 = R_ic1.T @ R_ic0
+    t_c1_c0 = R_ic1.T @ (t_ic0 - t_ic1)
+    imu_t_arr, imu_g_arr, _ = imu
+    R_wi = R_wi0.copy()
     p_w = np.zeros(3, dtype=np.float64)
     v_w = np.zeros(3, dtype=np.float64)
     t_prev = stream0[0][0]
@@ -499,51 +586,4 @@ def run_blind_android_scanner(
         if len(map_pts) > 450:
             map_pts = map_pts[-450:]
 
-    if _debug is not None:
-        _debug["raw_poses"] = [(t_s, p.copy(), R.copy()) for t_s, p, R in est_poses]
-        _debug["imu"] = (imu_t_arr, imu_g_arr, imu_a_arr)
-
-    # 6. Batch refinement. The front-end positions above are only an initialiser (ATE ~3 cm, scale off by
-    # several %: over a short single-axis orbit metric scale is nearly degenerate with accelerometer bias).
-    # The trajectory is re-parametrised by the IMU (v0, gravity, biases), its scale is anchored to the
-    # 18 mm stereo baseline, and it is refined by direct photometric bundle adjustment.
-    ro = cfg.faults.rolling_shutter_scale
-    rig = [RigCam(c, R, t, c.rolling_shutter_s * ro) for c, R, t in ((cam0, R_ic0, t_ic0), (cam1, R_ic1, t_ic1))]
-    t_frames = np.array([e[0] for e in est_poses[:n_frames]])
-    grays = [[_load_gray(stream0[k][1]), _load_gray(stream1[k][1])] for k in range(n_frames)]
-    colors = [[np.asarray(Image.open(s[k][1]).convert("RGB"), dtype=np.float64) / 255.0 for s in (stream0, stream1)]
-              for k in range(n_frames)]
-    log: list = []
-    traj, theta, s_metric = refine_trajectory(grays, rig, t_frames, np.array([e[1] for e in est_poses]),
-                                              est_poses[0][2], (imu_t_arr, imu_g_arr, imu_a_arr), log=log)
-    P_ref, R_ref = traj.pos(t_frames, theta), traj.rot(t_frames)
-
-    # 7. Dense multi-view stereo on the refined trajectory (self-consistent geometry), then the final
-    # stereo-baseline scale applied as one similarity to trajectory and structure alike
-    cloud_xyz, cloud_rgb = dense_reconstruct(grays, rig, t_frames, traj, theta, colors=colors, log=log)
-    c_traj = P_ref.mean(axis=0)
-    P_ref = c_traj + s_metric * (P_ref - c_traj)
-    cloud_xyz = c_traj + s_metric * (cloud_xyz - c_traj)
-    est_poses = [(float(t_frames[i]), P_ref[i], R_ref[i]) for i in range(n_frames)]
-    if _debug is not None:
-        _debug.update(log=log, theta=theta, s_metric=s_metric)
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    est_traj_path = out_dir / "est_trajectory.tum"
-    tum_lines = ["# timestamp tx ty tz qx qy qz qw"]
-    for t_s, pw, Rw in est_poses:
-        qx, qy, qz, qw = rotmat_to_quat_xyzw(Rw)
-        tum_lines.append(
-            f"{t_s:.9f} {pw[0]:.8f} {pw[1]:.8f} {pw[2]:.8f} {qx:.8f} {qy:.8f} {qz:.8f} {qw:.8f}"
-        )
-    est_traj_path.write_text("\n".join(tum_lines) + "\n", encoding="utf-8")
-
-    est_ply_path = out_dir / "est_reconstruction.ply"
-    write_ply_points(est_ply_path, cloud_xyz, cloud_rgb)
-
-    return {
-        "n_frames_processed": n_frames,
-        "n_reconstructed_points": int(len(cloud_xyz)),
-        "est_trajectory": str(est_traj_path),
-        "est_reconstruction": str(est_ply_path),
-    }
+    return est_poses

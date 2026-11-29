@@ -713,6 +713,273 @@ def plane_sweep_dense(k: int, rc: int, imgs: list[list[np.ndarray]], cams: list[
         Rp, pp = ref.pose(traj, theta, ref.row_time(t_frames[k], vv))
         X[iy, ix] = pp + np.einsum("nij,nj->ni", Rp, r) * depth[iy, ix][:, None]
     return DepthMap(k, rc, depth, best, valid, X)
+
+
+# ----------------------------------------------------------------------------------------------
+# Global initialiser: per-step translation directions -> IMU parameters
+# ----------------------------------------------------------------------------------------------
+def fib_sphere(n: int) -> np.ndarray:
+    """``n`` near-uniform unit vectors (Fibonacci sphere)."""
+    i = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * i / n)
+    th = np.pi * (1 + 5 ** 0.5) * i
+    return np.column_stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)])
+
+
+def _cone_grid(d: np.ndarray, radius_deg: float, n_side: int) -> np.ndarray:
+    """Unit vectors on an ``n_side`` x ``n_side`` tangent-plane grid of half-width ``radius_deg`` around ``d``."""
+    a = np.cross(d, [1.0, 0.0, 0.0] if abs(d[0]) < 0.9 else [0.0, 1.0, 0.0])
+    a /= np.linalg.norm(a)
+    b = np.cross(d, a)
+    g = np.linspace(-1, 1, n_side) * np.tan(np.radians(radius_deg))
+    A, B = np.meshgrid(g, g)
+    out = d[None] + A.reshape(-1, 1) * a[None] + B.reshape(-1, 1) * b[None]
+    return out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+class StepResponse:
+    """Photometric score of a body translation *direction* between frames ``k`` and ``k2`` of one camera.
+
+    Rotations come from the gyro (per image row, so the rolling shutter is exact for them); the camera
+    centre moves linearly between the two frame timestamps, ``c(t) = (t - t_k) / dt * T``. With the depth
+    of every reference pixel swept, the score depends on ``T`` only through its direction (scale-free),
+    so the whole sphere of directions can be searched globally. To make that cheap, each reference patch
+    (warped by the gyro rotation) is correlated once with every pixel of the target image; a direction /
+    depth hypothesis is then a single projection and a lookup in that response map.
+
+    For the camera at the body origin (``t_ic = 0``) the camera translation is the body translation."""
+
+    def __init__(self, imgs: list[list[np.ndarray]], cam: RigCam, traj: ImuTrajectory, t_frames: np.ndarray,
+                 k: int, k2: int, c: int = 0, n_pts: int = 100, half: int = 2,
+                 depth_ratio: tuple[float, float] = (0.8, 12.0), n_planes: int = 64):
+        self.cam = cam
+        tk, tk2 = float(t_frames[k]), float(t_frames[k2])
+        dt = tk2 - tk
+        g0, g1 = imgs[k][c], imgs[k2][c]
+        H, W = g1.shape
+        self.H = H
+        uv = select_points(g0, n_pts, border=half + 2)
+        taps = tap_offsets(half)
+        ref = sample(g0, uv[:, None, 0] + taps[None, :, 0], uv[:, None, 1] + taps[None, :, 1])
+        keep = ref.std(axis=1) > 0.01
+        uv, ref = uv[keep], ref[keep]
+        self.N = N = len(uv)
+        tr = cam.row_time(tk, uv[:, 1])
+        R0 = traj.rot(tr) @ cam.R_ic
+        r = cam.rays(uv[:, 0], uv[:, 1])
+        self.dirs = np.einsum("nij,nj->ni", R0, r / r[:, 2:3])
+        self.alpha = (tr - tk) / dt
+        rt = cam.row_time(tk2, np.arange(H) + 0.5)
+        self.Rrow = traj.rot(rt) @ cam.R_ic
+        self.arow = (rt - tk) / dt
+        R1 = self.Rrow[H // 2]
+        refc = ref - ref.mean(axis=1, keepdims=True)
+        refc /= np.linalg.norm(refc, axis=1, keepdims=True)
+        gu, gv = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+        s = cam.spec
+        self.maps = np.empty((N, H, W), dtype=np.float32)
+        eps = 0.5
+        for i in range(N):
+            # local Jacobian of the rotation-only (infinite depth) warp from the reference to the target
+            u0, v0 = uv[i]
+            pu = np.array([u0 + eps, u0, u0 - eps, u0])
+            pv = np.array([v0, v0 + eps, v0, v0 - eps])
+            w_ = cam.rays(pu, pv) @ R0[i].T @ R1
+            xd, yd = distort_normalized(w_[:, 0] / w_[:, 2], w_[:, 1] / w_[:, 2], s.distortion_model,
+                                        s.distortion_coeffs)
+            qu, qv = s.fx * xd + s.cx, s.fy * yd + s.cy
+            J = np.array([[qu[0] - qu[2], qu[1] - qu[3]], [qv[0] - qv[2], qv[1] - qv[3]]]) / (2 * eps)
+            off = taps @ J.T
+            w = sample(g1, gu[..., None] + off[None, None, :, 0], gv[..., None] + off[None, None, :, 1])
+            w = w - w.mean(axis=-1, keepdims=True)
+            nw = np.sqrt((w * w).sum(axis=-1))
+            self.maps[i] = np.where(nw > 1e-4, (w @ refc[i]) / np.maximum(nw, 1e-12), -1.0)
+        self.inv = np.linspace(1.0 / depth_ratio[1], 1.0 / depth_ratio[0], n_planes)
+
+    def per_point(self, D: np.ndarray, budget: int = 400_000) -> np.ndarray:
+        """(M, N) best response over depth for each unit direction; -1 where never in view."""
+        cam = self.cam
+        out = np.empty((len(D), self.N))
+        R1 = self.Rrow[self.H // 2]
+        nd = len(self.inv)
+        chunk = max(1, budget // (nd * self.N))
+        ii_base = np.arange(self.N, dtype=np.float64)
+        for s0 in range(0, len(D), chunk):
+            Dc = D[s0:s0 + chunk]
+            m = len(Dc)
+            X = (self.alpha[None, None, :, None] * Dc[:, None, None, :]
+                 + self.dirs[None, None] / self.inv[None, :, None, None]).reshape(-1, 3)
+            Tm = np.broadcast_to(Dc[:, None, None, :], (m, nd, self.N, 3)).reshape(-1, 3)
+            # row time by one fixed-point step from the mid-frame rotation
+            u, v, z = cam.project_at(X, np.broadcast_to(R1, (len(X), 3, 3)), Tm)
+            ri = np.clip(np.round(v - 0.5).astype(int), 0, self.H - 1)
+            u, v, z = cam.project_at(X, self.Rrow[ri], Tm * self.arow[ri][:, None])
+            ok = cam.in_image(u, v, z, 3.0)
+            ii = np.broadcast_to(ii_base, (m * nd, self.N)).ravel()
+            val = map_coordinates(self.maps, [ii, v - 0.5, u - 0.5], order=1, mode="nearest", prefilter=False)
+            out[s0:s0 + m] = np.where(ok, val, -1.0).reshape(m, nd, self.N).max(axis=1)
+        return out
+
+    def score(self, D: np.ndarray) -> np.ndarray:
+        """Mean of the better half of the per-point responses: robust to points that leave the view."""
+        B = self.per_point(D)
+        return np.sort(B, axis=1)[:, B.shape[1] // 2:].mean(axis=1)
+
+    def peaks(self, n_coarse: int = 2000, n_peaks: int = 8, sep_deg: float = 8.0) -> tuple[np.ndarray, np.ndarray]:
+        """Best ``n_peaks`` local maxima of the score on the sphere, refined; (directions, scores), best first."""
+        from scipy.spatial import cKDTree
+
+        D = fib_sphere(n_coarse)
+        sc = self.score(D)
+        nb = cKDTree(D).query_ball_point(D, 2 * np.sin(np.radians(sep_deg) / 2))
+        is_pk = np.array([sc[i] >= sc[nb[i]].max() for i in range(len(D))])
+        dirs, scores = [], []
+        for i in [i for i in np.argsort(sc)[::-1] if is_pk[i]][:n_peaks]:
+            d, best = D[i], float(sc[i])
+            for rad in (4.0, 1.5, 0.5):
+                L = _cone_grid(d, rad, 7)
+                s = self.score(L)
+                j = int(np.argmax(s))
+                d, best = L[j], float(s[j])
+            dirs.append(d)
+            scores.append(best)
+        o = np.argsort(scores)[::-1]
+        return np.array(dirs)[o], np.array(scores)[o]
+
+
+def _theta_from_dirs(dA: np.ndarray, dc: np.ndarray, dirs: list[np.ndarray], steps: list[int]) -> np.ndarray:
+    """(v0, gw) with ``d_k x (p(t_k2) - p(t_k)) = 0`` for the given steps, |gw| = g, b_a = 0.
+
+    The double-integrated accelerometer term is metric, so directions alone fix the trajectory including
+    its scale (to the extent the accelerometer bias is small; the stereo baseline corrects it later)."""
+    rows, ys = [], []
+    for k, d in zip(steps, dirs):
+        Kx = np.array([[0.0, -d[2], d[1]], [d[2], 0.0, -d[0]], [-d[1], d[0], 0.0]])
+        rows.append(Kx @ dA[k][:, :6])
+        ys.append(-Kx @ dc[k])
+    M, y = np.vstack(rows), np.concatenate(ys)
+    x, *_ = np.linalg.lstsq(M, y, rcond=None)
+    for _ in range(8):
+        row = np.zeros((1, 6))
+        row[0, 3:6] = x[3:6] / max(np.linalg.norm(x[3:6]), 1e-9)
+        x, *_ = np.linalg.lstsq(np.vstack([M, 10 * row]), np.concatenate([y, [10 * G0]]), rcond=None)
+    theta = np.zeros(12)
+    theta[:6] = x
+    return theta
+
+
+def _step_dirs(traj: ImuTrajectory, t_frames: np.ndarray, theta: np.ndarray,
+               pairs: list[tuple[int, int]]) -> np.ndarray:
+    P = traj.pos(t_frames, theta)
+    D = np.array([P[b] - P[a] for a, b in pairs])
+    return D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-12)
+
+
+def global_init_theta(grays: list[list[np.ndarray]], cams: list[RigCam], t_frames: np.ndarray,
+                      traj: ImuTrajectory, sigma: float = 0.7, thr_deg: float = 3.0, ransac_iters: int = 3000,
+                      n_hyp: int = 6, log: list | None = None) -> tuple[np.ndarray, int]:
+    """IMU parameters (v0, gw) from a global search of the per-step translation directions.
+
+    The stereo-ICP front-end fails when the inter-frame motion is large (here ~180 mm and ~26 deg per
+    frame, i.e. ~45 px of parallax) and lands ~0.1 m / 25 % / 7 deg off on some seeds, outside the BA's
+    basin. Instead, for every consecutive pair of the body-origin camera:
+
+    1. ``StepResponse.peaks``: the best few local maxima of the photometric direction score over the
+       whole sphere (2-view scores are weakly discriminative, so the true direction is usually, not
+       always, the best peak).
+    2. RANSAC over (pair, peak) triples: three directions determine (v0, gw) linearly through the IMU
+       model; hypotheses are grouped by which peaks they agree with (``thr_deg``).
+    3. Each of the ``n_hyp`` best hypotheses is polished by maximising the summed per-pair score over
+       (v0, gravity direction) with Nelder-Mead; the highest summed score wins.
+
+    Returns ``(theta, n_agree)``: ``n_agree`` is the number of pairs whose final direction lies within
+    ``thr_deg`` of one of their peaks (a confidence for the caller's fallback decision)."""
+    from scipy.optimize import minimize
+
+    imgs = [[gaussian_filter(g, sigma) for g in gk] for gk in grays]
+    ref_cam = int(np.argmin([np.linalg.norm(c.t_ic) for c in cams]))
+    pairs = [(k, k + 1) for k in range(len(t_frames) - 1)]
+    resp, cands = [], []
+    for a, b in pairs:
+        sr = StepResponse(imgs, cams[ref_cam], traj, t_frames, a, b, c=ref_cam)
+        D, S = sr.peaks()
+        resp.append(sr)
+        cands.append(D)
+        if log is not None:
+            log.append(("step_peaks", a, b, [round(float(s), 4) for s in S[:3]]))
+    A, c = traj.design(t_frames)
+    dA = np.array([A[b] - A[a] for a, b in pairs])
+    dc = np.array([c[b] - c[a] for a, b in pairs])
+    n = len(pairs)
+    cos_thr = np.cos(np.radians(thr_deg))
+
+    def agreement(th: np.ndarray) -> tuple[int, ...]:
+        pd = _step_dirs(traj, t_frames, th, pairs)
+        return tuple(int(np.argmax(cands[j] @ pd[j])) if np.max(cands[j] @ pd[j]) > cos_thr else -1
+                     for j in range(n))
+
+    rng = np.random.default_rng(0)
+    found: dict[tuple[int, ...], int] = {}
+    for _ in range(ransac_iters):
+        js = rng.choice(n, 3, replace=False)
+        ks = [int(rng.integers(len(cands[j]))) for j in js]
+        sig = agreement(_theta_from_dirs(dA, dc, [cands[j][kk] for j, kk in zip(js, ks)], list(js)))
+        found[sig] = sum(s >= 0 for s in sig)
+    hyps, seen = [], []
+    for sig in sorted(found, key=lambda s: -found[s])[: 4 * n_hyp]:
+        for _ in range(3):  # re-select the agreeing peaks and refit
+            sel = [j for j in range(n) if sig[j] >= 0]
+            if len(sel) < 3:
+                break
+            th = _theta_from_dirs(dA, dc, [cands[j][sig[j]] for j in sel], sel)
+            sig = agreement(th)
+        if len(sel) < 3:
+            continue
+        P = traj.pos(t_frames, th)
+        if any(np.sqrt(np.mean(np.sum((P - Q) ** 2, axis=1))) < 0.003 for Q in seen):
+            continue
+        seen.append(P)
+        hyps.append(th)
+        if len(hyps) >= n_hyp:
+            break
+
+    def polish(th0: np.ndarray) -> tuple[np.ndarray, float]:
+        gn = th0[3:6] / np.linalg.norm(th0[3:6])
+        e1 = np.cross(gn, [1.0, 0.0, 0.0] if abs(gn[0]) < 0.9 else [0.0, 1.0, 0.0])
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(gn, e1)
+
+        def unpack(x: np.ndarray) -> np.ndarray:
+            g = gn + x[3] * e1 + x[4] * e2
+            th = th0.copy()
+            th[0:3] = th0[0:3] + x[0:3]
+            th[3:6] = G0 * g / np.linalg.norm(g)
+            return th
+
+        def f(x: np.ndarray) -> float:
+            pd = _step_dirs(traj, t_frames, unpack(x), pairs)
+            return -sum(float(sr.score(pd[j][None])[0]) for j, sr in enumerate(resp))
+
+        simplex = np.vstack([np.zeros(5)] + [np.eye(5)[i] * (0.05 if i < 3 else 0.02) for i in range(5)])
+        r = minimize(f, np.zeros(5), method="Nelder-Mead",
+                     options=dict(initial_simplex=simplex, maxfev=400, xatol=1e-4, fatol=1e-6))
+        return unpack(r.x), -float(r.fun)
+
+    best_th, best_sc = None, -np.inf
+    for th in hyps:
+        th, sc = polish(th)
+        if log is not None:
+            log.append(("init_hyp", round(sc, 4), sum(s >= 0 for s in agreement(th))))
+        if sc > best_sc:
+            best_th, best_sc = th, sc
+    if best_th is None:
+        return np.zeros(12), 0
+    n_agree = sum(s >= 0 for s in agreement(best_th))
+    if log is not None:
+        log.append(("global_init", round(best_sc, 4), n_agree, n))
+    return best_th, n_agree
+
+
 # ----------------------------------------------------------------------------------------------
 # Pipeline entry points used by the blind scanner
 # ----------------------------------------------------------------------------------------------
@@ -720,11 +987,12 @@ def refine_trajectory(grays: list[list[np.ndarray]], cams: list[RigCam], t_frame
                       p_init: np.ndarray, R_anchor: np.ndarray, imu: tuple[np.ndarray, np.ndarray, np.ndarray],
                       per_image: int = 80, sigma_ba: float = 0.1, sigma_bg: float = 0.02,
                       realign_after: tuple[float, ...] = (2.0,), sigma_scale: float | None = None,
-                      scale_tol: float = 0.01, max_rescale: int = 2,
+                      scale_tol: float = 0.01, max_rescale: int = 2, theta_init: np.ndarray | None = None,
                       log: list | None = None) -> tuple[ImuTrajectory, np.ndarray, float]:
-    """IMU-parametrised trajectory from rough per-frame positions.
+    """IMU-parametrised trajectory from rough per-frame positions or initial IMU parameters.
 
-    0. Initial IMU parameters from the front-end positions with a free rigid alignment
+    0. Initial IMU parameters: ``theta_init`` if given (``global_init_theta``, already in the IMU world),
+       else from the front-end positions ``p_init`` with a free rigid alignment
        (``init_theta_from_positions(fit_rotation=True)``): the front-end frame is yawed against the anchor
        rotation by a few degrees, which otherwise lands in a fake accelerometer bias and a wrong BA basin.
     1. Bootstrap the metric scale once from the stereo baseline (``rescale_theta``).
@@ -744,7 +1012,11 @@ def refine_trajectory(grays: list[list[np.ndarray]], cams: list[RigCam], t_frame
 
     Returns ``(traj, theta, s)``."""
     traj = ImuTrajectory(imu[0], imu[1], imu[2], R_anchor, float(t_frames[0]))
-    theta = init_theta_from_positions(traj, t_frames, p_init, fit_rotation=True)
+    if theta_init is not None:
+        theta = np.asarray(theta_init, dtype=np.float64).copy()
+        traj.set_bias(theta[9:12])
+    else:
+        theta = init_theta_from_positions(traj, t_frames, p_init, fit_rotation=True)
     blur: dict[float, list[list[np.ndarray]]] = {}
 
     def img(s: float) -> list[list[np.ndarray]]:

@@ -28,6 +28,7 @@ sim3d-twin = "sim3d.twin.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"sim3d" = ["viz_template.html"]
 "sim3d.twin" = ["profiles/*/*", "profiles/*/commands/*", "profiles/*/fs/**/*"]
 
 [tool.pytest.ini_options]

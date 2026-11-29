@@ -41,6 +41,14 @@ python -m sim3d run configs/example_dual_cam_sweep.yaml -o out/
 
 writes per-camera frames, IMU CSV, ground-truth trajectory (TUM), landmarks and mesh (PLY), COLMAP ground truth and a `manifest.json`.
 
+To look at a dataset, and optionally a scan of it, in a browser:
+
+```sh
+python -m sim3d viz out/<run_dir> --scan <scanner_out> -o view.html
+```
+
+writes one self-contained HTML page (three.js from a CDN): the scene, the true phone path and the camera at every frame, the frames themselves, the IMU stream, and the scanner's path and point cloud placed with the end-to-end test's rigid fit, coloured by distance to the true surface, with the test's metrics and gates.
+
 ## Tests
 
 ```sh

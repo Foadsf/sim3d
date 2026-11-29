@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2330; --muted: #5d6677; --line: #dfe3ea;
+  --accent: #2f6fed; --ok: #13814a; --ok-bg: #e3f5ea; --bad: #b42318; --bad-bg: #fde8e6;
+  --gt: #2f9e44; --est: #e8590c; --wide: #1c7ed6; --uw: #ae3ec9; --view: #e9ecf1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --panel: #1b1f27; --ink: #e6e9ef; --muted: #98a1b3; --line: #2c323d;
+    --accent: #6c9bff; --ok: #51cf86; --ok-bg: #173325; --bad: #ff8a80; --bad-bg: #3a1a18;
+    --gt: #69db7c; --est: #ff922b; --wide: #4dabf7; --uw: #da77f2; --view: #0d1014;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#app { display: grid; grid-template-columns: 1fr 390px; height: 100vh; }
+#view { position: relative; background: var(--view); min-height: 320px; }
+#view canvas { display: block; }
+#hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 4px 8px; border-radius: 6px; }
+#legend3d { position: absolute; left: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 6px 10px; border-radius: 8px; max-width: calc(100% - 24px); }
+#legend3d span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+aside { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 14px 16px 24px; }
+h1 { font-size: 16px; margin: 0 0 2px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; font-weight: 600; }
+.sub { color: var(--muted); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+td.v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+td.g { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; width: 72px; }
+.badge { display: inline-block; min-width: 40px; text-align: center; font-size: 11px; font-weight: 700; border-radius: 10px; padding: 1px 6px; margin-left: 6px; }
+.pass { color: var(--ok); background: var(--ok-bg); } .fail { color: var(--bad); background: var(--bad-bg); }
+.row { display: flex; align-items: center; gap: 8px; }
+button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+input[type=range] { flex: 1; accent-color: var(--accent); }
+.cams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cam canvas { width: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background: #000; border-radius: 4px; display: block; }
+.cam .lbl { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; }
+.cam .lbl b { color: var(--c); font-weight: 600; }
+#imu { width: 100%; height: 150px; display: block; }
+label.chk { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.cbar { height: 10px; border-radius: 3px; margin-top: 4px;
+  background: linear-gradient(90deg, #440154, #3b528b, #21918c, #5ec962, #fde725); }
+.cbar-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+@media (max-width: 860px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; }
+  aside { border-left: 0; border-top: 1px solid var(--line); padding: 14px 16px; }
+}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <div id="legend3d"></div>
+    <div id="hint">Drag to orbit · right-drag to pan · scroll to zoom</div>
+  </div>
+  <aside>
+    <h1>sim3d virtual scan</h1>
+    <div class="sub" id="meta"></div>
+
+    <div id="scoreWrap">
+      <h2>Scanner vs ground truth</h2>
+      <table id="score"></table>
+      <div class="note">The scanner sees only the camera frames and the IMU. Its path and cloud are placed in the world with the same rigid fit (no scale) the end-to-end test uses.</div>
+    </div>
+
+    <h2>Timeline</h2>
+    <div class="row">
+      <button id="play">Pause</button>
+      <input id="time" type="range" min="0" max="1000" value="0">
+      <span id="tlabel" style="width:58px;text-align:right;font-variant-numeric:tabular-nums">0.000 s</span>
+    </div>
+
+    <h2>What the cameras saw</h2>
+    <div class="cams" id="cams"></div>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" id="depth"> Show depth instead of the image</label>
+
+    <h2>IMU (400 Hz)</h2>
+    <canvas id="imu"></canvas>
+    <div class="note" id="imuNote"></div>
+
+    <h2>Layers</h2>
+    <div id="layers"></div>
+    <div class="row" style="margin-top:6px"><span style="width:96px">Scene opacity</span><input id="opacity" type="range" min="0" max="100" value="55"></div>
+    <div class="row"><span style="width:96px">Point size</span><input id="psize" type="range" min="5" max="60" value="22"></div>
+    <div id="cloudColorWrap">
+      <label class="chk"><input type="radio" name="cc" value="err" checked> Colour cloud by distance to the true surface</label>
+      <label class="chk"><input type="radio" name="cc" value="rgb"> Colour cloud by the camera colour</label>
+      <div class="cbar"></div><div class="cbar-l"><span>0 mm</span><span>10 mm</span><span>≥ 20 mm</span></div>
+    </div>
+  </aside>
+</div>
+<script id="data" type="application/json">__DATA__</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const D = JSON.parse(document.getElementById("data").textContent);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const f32 = b => { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Float32Array(a.buffer); };
+const u8 = b => { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
+
+// ---------- header + metrics ----------
+const cfg = D.config || {};
+document.getElementById("meta").textContent = `${cfg.name || D.dataset} · seed ${cfg.seed ?? "?"} · renderer ${cfg.backend || "?"}`;
+if (D.metrics) {
+  const tm = D.metrics.trajectory || {}, gm = D.metrics.geometry || {}, G = D.gates;
+  const rows = [
+    ["Reconstructed points", D.cloud ? D.cloud.n_total : null, v => v.toLocaleString(), `≥ ${G.points}`, v => v >= G.points],
+    ["Path error (SE(3) ATE)", tm.ate_se3_rmse_mm, v => v.toFixed(1) + " mm", `< ${G.ate_mm} mm`, v => v < G.ate_mm],
+    ["Scale error", tm.scale_error_pct, v => v.toFixed(2) + " %", `< ${G.scale_pct} %`, v => v < G.scale_pct],
+    ["Surface accuracy (mean)", gm.accuracy_mean_mm, v => v.toFixed(1) + " mm", `< ${G.acc_mm} mm`, v => v < G.acc_mm],
+    ["F-score at 10 mm", gm.fscore_10p0mm, v => v.toFixed(3), `> ${G.f10}`, v => v > G.f10],
+  ];
+  document.getElementById("score").innerHTML = rows.map(([n, v, fmt, g, ok]) => v == null ? "" :
+    `<tr><td>${n}</td><td class="v">${fmt(v)}<span class="badge ${ok(v) ? "pass" : "fail"}">${ok(v) ? "PASS" : "FAIL"}</span></td><td class="g">${g}</td></tr>`).join("");
+} else {
+  document.getElementById("scoreWrap").style.display = "none";
+}
+
+// ---------- three.js scene ----------
+const view = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(css("--view"));
+const camera = new THREE.PerspectiveCamera(45, 1, 0.005, 20);
+camera.up.set(0, 0, 1);
+camera.position.set(0.75, -0.65, 0.55);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 0.06);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(0.4, -0.3, 0.86); scene.add(sun);
+const grid = new THREE.GridHelper(1.0, 20, 0x888888, 0x888888);
+grid.rotation.x = Math.PI / 2; grid.position.z = -0.0205; grid.material.transparent = true; grid.material.opacity = 0.25;
+scene.add(grid);
+
+const layers = {};
+function addLayer(key, label, obj, on = true, color = null) {
+  obj.visible = on; scene.add(obj); layers[key] = obj;
+  const id = "L_" + key;
+  document.getElementById("layers").insertAdjacentHTML("beforeend",
+    `<label class="chk"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`);
+  document.getElementById(id).addEventListener("change", e => { obj.visible = e.target.checked; });
+  if (color) document.getElementById("legend3d").insertAdjacentHTML("beforeend", `<span style="--c:${color}">${label}</span>`);
+}
+
+// Scene mesh
+const mg = new THREE.BufferGeometry();
+mg.setAttribute("position", new THREE.BufferAttribute(f32(D.mesh.pos), 3));
+mg.setAttribute("color", new THREE.BufferAttribute(f32(D.mesh.rgb), 3));
+mg.computeVertexNormals();
+const meshMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+addLayer("mesh", "True scene", new THREE.Mesh(mg, meshMat));
+
+// Ground-truth path
+const lineOf = (pts, color, opacity = 1) => {
+  const g = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(...p)));
+  return new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
+};
+addLayer("gt", "True phone path", lineOf(D.gt.p, css("--gt")), true, css("--gt"));
+
+// Camera frusta at every captured frame
+const camColor = n => n.includes("ultra") ? css("--uw") : css("--wide");
+function frustumGeom(cam, d) {
+  const [fx, fy, cx, cy] = cam.params, w = cam.w, h = cam.h;
+  const c = [[0, 0], [w, 0], [w, h], [0, h]].map(([u, v]) => [(u - cx) / fx * d, (v - cy) / fy * d, d]);
+  const P = [];
+  for (const k of c) P.push([0, 0, 0], k);
+  for (let i = 0; i < 4; i++) P.push(c[i], c[(i + 1) % 4]);
+  return P;
+}
+const toWorld = (R, C, p) => [
+  R[0][0] * p[0] + R[0][1] * p[1] + R[0][2] * p[2] + C[0],
+  R[1][0] * p[0] + R[1][1] * p[1] + R[1][2] * p[2] + C[1],
+  R[2][0] * p[0] + R[2][1] * p[1] + R[2][2] * p[2] + C[2]];
+const frGroup = new THREE.Group();
+const frameObjs = [];
+for (const f of D.frames) {
+  const P = frustumGeom(f.camera, 0.03).map(p => toWorld(f.R_wc, f.C, p));
+  const g = new THREE.BufferGeometry().setFromPoints(P.map(p => new THREE.Vector3(...p)));
+  const m = new THREE.LineBasicMaterial({ color: camColor(f.name), transparent: true, opacity: 0.35 });
+  const obj = new THREE.LineSegments(g, m); frGroup.add(obj);
+  frameObjs.push({ name: f.name, stream: f.name.split("/")[0], obj });
+}
+addLayer("frusta", "Camera at each captured frame", frGroup, true);
+document.getElementById("legend3d").insertAdjacentHTML("beforeend",
+  `<span style="--c:${css("--wide")}">Wide camera</span><span style="--c:${css("--uw")}">Ultrawide camera</span>`);
+
+// Live phone (moves along the continuous true trajectory)
+const live = new THREE.Group();
+const liveCams = {};
+for (const [name, bc] of Object.entries(D.body_to_cam || {})) {
+  const P = frustumGeom(bc.camera, 0.07);
+  const g = new THREE.BufferGeometry().setFromPoints(P.map(p => new THREE.Vector3(...p)));
+  const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: camColor(name) }));
+  const [fx, fy, cx, cy] = bc.camera.params, d = 0.07, w = bc.camera.w, h = bc.camera.h;
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(w / fx * d, h / fy * d),
+    new THREE.MeshBasicMaterial({ color: camColor(name), transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
+  quad.position.set((w / 2 - cx) / fx * d, (h / 2 - cy) / fy * d, d);
+  const holder = new THREE.Group(); holder.add(ls); holder.add(quad);
+  live.add(holder); liveCams[name] = { holder, bc };
+}
+const dot = new THREE.Mesh(new THREE.SphereGeometry(0.006, 16, 12), new THREE.MeshBasicMaterial({ color: css("--gt") }));
+live.add(dot);
+addLayer("live", "Phone now (animated)", live, true);
+
+// Scanner path + cloud
+if (D.est) {
+  const eg = new THREE.Group();
+  eg.add(lineOf(D.est.p, css("--est")));
+  const sg = new THREE.SphereGeometry(0.004, 12, 8), sm = new THREE.MeshBasicMaterial({ color: css("--est") });
+  const errP = [];
+  D.est.p.forEach((p, i) => { const s = new THREE.Mesh(sg, sm); s.position.set(...p); eg.add(s); errP.push(p, D.est.gt_p[i]); });
+  const el = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(errP.map(p => new THREE.Vector3(...p))),
+    new THREE.LineBasicMaterial({ color: css("--bad") }));
+  eg.add(el);
+  addLayer("est", "Scanner's path estimate", eg, true, css("--est"));
+}
+let cloudGeom = null, cloudMat = null;
+const viridis = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]];
+function cmap(v) { const x = Math.min(Math.max(v, 0), 1) * 4, i = Math.min(Math.floor(x), 3), t = x - i, a = viridis[i], b = viridis[i + 1];
+  return [(a[0] + (b[0] - a[0]) * t) / 255, (a[1] + (b[1] - a[1]) * t) / 255, (a[2] + (b[2] - a[2]) * t) / 255]; }
+if (D.cloud) {
+  const pos = f32(D.cloud.pos), err = f32(D.cloud.err), n = err.length;
+  const colErr = new Float32Array(n * 3), colRgb = new Float32Array(n * 3);
+  const rgb = D.cloud.rgb ? u8(D.cloud.rgb) : null;
+  for (let i = 0; i < n; i++) {
+    const c = cmap(err[i] / 20); colErr.set(c, i * 3);
+    if (rgb) colRgb.set([rgb[i * 3] / 255, rgb[i * 3 + 1] / 255, rgb[i * 3 + 2] / 255], i * 3); else colRgb.set(c, i * 3);
+  }
+  cloudGeom = new THREE.BufferGeometry();
+  cloudGeom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  cloudGeom.setAttribute("color", new THREE.BufferAttribute(colErr, 3));
+  cloudGeom.userData = { colErr, colRgb };
+  cloudMat = new THREE.PointsMaterial({ size: 0.0022, vertexColors: true, sizeAttenuation: true });
+  addLayer("cloud", `Scanner's 3D points (${D.cloud.n_total.toLocaleString()})`, new THREE.Points(cloudGeom, cloudMat), true);
+  document.querySelectorAll("input[name=cc]").forEach(r => r.addEventListener("change", e => {
+    cloudGeom.setAttribute("color", new THREE.BufferAttribute(e.target.value === "rgb" ? colRgb : colErr, 3));
+  }));
+} else {
+  document.getElementById("cloudColorWrap").style.display = "none";
+}
+if (D.landmarks) {
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(f32(D.landmarks), 3));
+  addLayer("lm", "True landmarks", new THREE.Points(g, new THREE.PointsMaterial({ size: 0.003, color: 0x999999 })), false);
+}
+document.getElementById("opacity").addEventListener("input", e => { meshMat.opacity = e.target.value / 100; meshMat.depthWrite = meshMat.opacity > 0.95; });
+document.getElementById("psize").addEventListener("input", e => { if (cloudMat) cloudMat.size = e.target.value / 10000; });
+
+// ---------- camera image panels ----------
+const camsEl = document.getElementById("cams");
+const streamNames = Object.keys(D.streams);
+const panels = {};
+for (const name of streamNames) {
+  const div = document.createElement("div"); div.className = "cam";
+  div.innerHTML = `<canvas width="128" height="96"></canvas><div class="lbl" style="--c:${camColor(name)}"><b>${name.replace(/^phys_\d+_/, "")}</b><span></span></div>`;
+  camsEl.appendChild(div);
+  const items = D.streams[name].map(it => {
+    const img = new Image(); img.src = "data:image/png;base64," + it.png;
+    let dep = null; if (it.depth) { dep = new Image(); dep.src = "data:image/png;base64," + it.depth; }
+    return { t: it.t, img, dep };
+  });
+  panels[name] = { canvas: div.querySelector("canvas"), info: div.querySelector(".lbl span"), items, shown: -2 };
+}
+const showDepth = document.getElementById("depth");
+showDepth.addEventListener("change", () => Object.values(panels).forEach(p => p.shown = -2));
+
+// ---------- IMU plot ----------
+const imuC = document.getElementById("imu");
+function drawImu(t) {
+  if (!D.imu) { imuC.style.display = "none"; return; }
+  const dpr = devicePixelRatio || 1, W = imuC.clientWidth, H = imuC.clientHeight;
+  if (imuC.width !== W * dpr) { imuC.width = W * dpr; imuC.height = H * dpr; }
+  const ctx = imuC.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const T = D.imu.t, t0 = T[0], t1 = T[T.length - 1], X = v => (v - t0) / (t1 - t0) * (W - 4) + 2;
+  const cols = ["#e03131", "#2f9e44", "#1c7ed6"];
+  const band = (arr, y0, h, label) => {
+    let m = 1e-9; for (const r of arr) for (const v of r) m = Math.max(m, Math.abs(v));
+    ctx.strokeStyle = css("--line"); ctx.beginPath(); ctx.moveTo(0, y0 + h / 2); ctx.lineTo(W, y0 + h / 2); ctx.stroke();
+    for (let k = 0; k < 3; k++) {
+      ctx.strokeStyle = cols[k]; ctx.lineWidth = 1.2; ctx.beginPath();
+      arr.forEach((r, i) => { const x = X(T[i]), y = y0 + h / 2 - r[k] / m * (h / 2 - 4); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke();
+    }
+    ctx.fillStyle = css("--muted"); ctx.font = "11px system-ui"; ctx.fillText(label + `  (±${m.toFixed(1)})`, 4, y0 + 12);
+  };
+  band(D.imu.gyro, 0, H / 2, "gyro rad/s");
+  band(D.imu.acc, H / 2, H / 2, "accel m/s²");
+  ctx.strokeStyle = css("--ink"); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(t), 0); ctx.lineTo(X(t), H); ctx.stroke();
+}
+document.getElementById("imuNote").textContent = "x / y / z in red / green / blue, each band scaled to its own range.";
+
+// ---------- time / animation ----------
+const gt = D.gt, tMin = gt.t[0], tMax = gt.t[gt.t.length - 1];
+let t = tMin, playing = true, last = performance.now();
+const slider = document.getElementById("time"), tlabel = document.getElementById("tlabel"), playBtn = document.getElementById("play");
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? "Pause" : "Play"; };
+slider.addEventListener("input", () => { t = tMin + slider.value / 1000 * (tMax - tMin); playing = false; playBtn.textContent = "Play"; });
+
+const m4 = new THREE.Matrix4();
+function setTime(tt) {
+  const dt = (tMax - tMin) / (gt.t.length - 1);
+  const fi = Math.min(Math.max((tt - tMin) / dt, 0), gt.t.length - 1), i = Math.floor(fi), a = fi - i, j = Math.min(i + 1, gt.t.length - 1);
+  const p = [0, 1, 2].map(k => gt.p[i][k] * (1 - a) + gt.p[j][k] * a);
+  const R = gt.R[a < 0.5 ? i : j];
+  dot.position.set(...p);
+  for (const { holder, bc } of Object.values(liveCams)) {
+    const Rb = bc.R_bc, Rwc = [0, 1, 2].map(r => [0, 1, 2].map(c => R[r][0] * Rb[0][c] + R[r][1] * Rb[1][c] + R[r][2] * Rb[2][c]));
+    const C = toWorld(R, p, bc.p_bc);
+    m4.set(Rwc[0][0], Rwc[0][1], Rwc[0][2], C[0], Rwc[1][0], Rwc[1][1], Rwc[1][2], C[1], Rwc[2][0], Rwc[2][1], Rwc[2][2], C[2], 0, 0, 0, 1);
+    holder.matrixAutoUpdate = false; holder.matrix.copy(m4);
+  }
+  // current frame per stream = last frame captured at or before tt
+  for (const [name, P] of Object.entries(panels)) {
+    let k = -1; P.items.forEach((it, idx) => { if (it.t <= tt + 1e-9) k = idx; });
+    if (k !== P.shown) {
+      const ctx = P.canvas.getContext("2d"); ctx.imageSmoothingEnabled = false;
+      const it = P.items[Math.max(k, 0)], im = showDepth.checked && it.dep ? it.dep : it.img;
+      const draw = () => { ctx.clearRect(0, 0, 128, 96); ctx.drawImage(im, 0, 0, 128, 96); };
+      im.complete ? draw() : (im.onload = draw);
+      P.info.textContent = `frame ${Math.max(k, 0) + 1}/${P.items.length} · ${it.t.toFixed(3)} s`;
+      P.shown = k;
+    }
+  }
+  let cnt = {}; for (const fo of frameObjs) { cnt[fo.stream] = (cnt[fo.stream] || 0); const isCur = panels[fo.stream] && cnt[fo.stream] === Math.max(panels[fo.stream].shown, 0); fo.obj.material.opacity = isCur ? 1 : 0.3; cnt[fo.stream]++; }
+  tlabel.textContent = (tt - tMin).toFixed(3) + " s";
+  slider.value = Math.round((tt - tMin) / (tMax - tMin) * 1000);
+  drawImu(tt);
+}
+
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+function loop(now) {
+  const step = Math.min((now - last) / 1000, 0.1); last = now;
+  if (playing) { t += step * 0.25; if (t > tMax) t = tMin; }   // quarter speed: the scan lasts 1 s
+  setTime(t);
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+window.__sim3d = { D, layers, ready: true };
+</script>
+</body>
+</html>

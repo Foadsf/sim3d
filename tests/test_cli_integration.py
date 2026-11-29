@@ -128,3 +128,25 @@ def test_mujoco_backend_optional() -> None:
 def test_blender_backend_optional() -> None:
     pytest.importorskip("bpy")
     from sim3d.renderers import Tier2BlenderRenderer  # noqa: F401
+
+
+def test_viz_writes_self_contained_viewer(tmp_path: Path) -> None:
+    """`sim3d viz` embeds mesh, trajectory, frames, IMU and (with --scan) aligned metrics in one HTML file."""
+    from sim3d.cli import main, run_experiment
+
+    ds = Path(run_experiment(_tiny_cfg(), tmp_path / "sim")["output_dir"])
+    # A perfect "scan": GT poses at a few timestamps and the GT landmarks as the cloud.
+    scan = tmp_path / "scan"
+    scan.mkdir()
+    gt_lines = [ln for ln in (ds / "gt_trajectory.tum").read_text(encoding="utf-8").splitlines() if not ln.startswith("#")]
+    (scan / "est_trajectory.tum").write_text("\n".join(gt_lines[::10]) + "\n", encoding="utf-8")
+    (scan / "est_reconstruction.ply").write_text((ds / "gt_landmarks.ply").read_text(encoding="utf-8"), encoding="utf-8")
+    out = tmp_path / "view.html"
+    assert main(["viz", str(ds), "--scan", str(scan), "-o", str(out)]) == 0
+    html = out.read_text(encoding="utf-8")
+    payload = html.split('<script id="data" type="application/json">', 1)[1].split("</script>", 1)[0]
+    data = json.loads(payload)
+    assert data["streams"]["cam0"] and data["frames"] and data["imu"]["t"]
+    assert data["metrics"]["trajectory"]["ate_se3_rmse_mm"] < 1e-3
+    assert data["metrics"]["geometry"]["accuracy_mean_mm"] < 5.0
+    assert "__DATA__" not in html and "three.module.js" in html

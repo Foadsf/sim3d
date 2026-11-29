@@ -164,6 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--est-loops", type=Path, help="estimated loop closures JSON")
     p_eval.set_defaults(func=_cmd_eval)
 
+    from sim3d.viz import register as _register_viz
+
+    _register_viz(sub)
+
     # Optional digital-twin command group (implemented by another subpackage).
     try:
         from sim3d.twin.cli import register as _register_twin
